@@ -553,40 +553,8 @@ def interactive_inputs():
     return query, dbs, fy, ty
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--query")
-    ap.add_argument("--query-file", help="text file containing the search strategy")
-    ap.add_argument("--databases", nargs="+")
-    ap.add_argument("--config", help="JSON config (see docstring)")
-    ap.add_argument("--from-year")
-    ap.add_argument("--to-year")
-    ap.add_argument("--max-results", type=int, default=0, help="per database; 0 = everything")
-    ap.add_argument("--out", default="search_results")
-    args = ap.parse_args()
 
-    cfg = {}
-    if args.config:
-        cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
-
-    query = args.query or cfg.get("query")
-    if args.query_file:
-        query = " ".join(Path(args.query_file).read_text(encoding="utf-8").split())
-    dbs = args.databases or cfg.get("databases")
-    from_year = args.from_year or (str(cfg["from_year"]) if cfg.get("from_year") else "")
-    to_year = args.to_year or (str(cfg["to_year"]) if cfg.get("to_year") else "")
-    max_results = args.max_results or cfg.get("max_results", 0)
-    per_db_query = {k.lower(): v for k, v in cfg.get("queries", {}).items()}
-
-    if not (query or per_db_query) or not dbs:
-        query, dbs, from_year, to_year = interactive_inputs()
-
-    dbs = [d.lower().replace(" ", "").replace("_", "").replace("-", "") for d in dbs]
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-
-    log, all_records = [], []
+def get_ris_files(dbs, per_db_query, query, stamp, from_year, to_year, max_results, out, all_records, log):
     for db in dbs:
         q = per_db_query.get(db, query)
         entry = {"database": db, "query": q, "run_at": stamp,
@@ -628,6 +596,43 @@ def main():
         w.writeheader()
         w.writerows(log)
     print(f"Search log -> {out / 'search_log.csv'}")
+    return all_records
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--query")
+    ap.add_argument("--query-file", help="text file containing the search strategy")
+    ap.add_argument("--databases", nargs="+")
+    ap.add_argument("--config", help="JSON config (see docstring)")
+    ap.add_argument("--from-year")
+    ap.add_argument("--to-year")
+    ap.add_argument("--max-results", type=int, default=0, help="per database; 0 = everything")
+    ap.add_argument("--out", default="search_results")
+    args = ap.parse_args()
+
+    cfg = {}
+    if args.config:
+        cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+
+    query = args.query or cfg.get("query")
+    if args.query_file:
+        query = " ".join(Path(args.query_file).read_text(encoding="utf-8").split())
+    dbs = args.databases or cfg.get("databases")
+    from_year = args.from_year or (str(cfg["from_year"]) if cfg.get("from_year") else "")
+    to_year = args.to_year or (str(cfg["to_year"]) if cfg.get("to_year") else "")
+    max_results = args.max_results or cfg.get("max_results", 0)
+    per_db_query = {k.lower(): v for k, v in cfg.get("queries", {}).items()}
+
+    if not (query or per_db_query) or not dbs:
+        query, dbs, from_year, to_year = interactive_inputs()
+
+    dbs = [d.lower().replace(" ", "").replace("_", "").replace("-", "") for d in dbs]
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    log, all_records = [], []
+    ris_files = get_ris_files(dbs, per_db_query, query, stamp, from_year, to_year, max_results, out, all_records, log)
 
     gemini_script = Path("screen.py")
     prompt_template = (
@@ -650,7 +655,7 @@ def main():
                 print(f"  [{ris_file.name} #{idx}] {title}\n    -> {reply}")
             except Exception as e:  # noqa: BLE001
                 print(f"  [{ris_file.name} #{idx}] ERROR on '{title}': {e}", file=sys.stderr)
-            time.sleep(0.5)  # gentle pacing for free-tier rate limits
+            time.sleep(5)  # gentle pacing for free-tier rate limits
 
 
 if __name__ == "__main__":
